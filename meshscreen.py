@@ -875,14 +875,8 @@ def declare_role(console, node: Node) -> bool:
         return True
     if not save(console, ROLE_TITLE, node.path, wanted):
         return False
-    result = apply(console, ROLE_TITLE, node.path)
-    if result is None:
-        return False
-    if result.code != keelcli.OK:
-        console.msgbox(ROLE_TITLE, keelcli.apply_text(result),
-                       autosize=True)
-        return False
-    return True
+    # apply (run) shows keel's refusal itself and then gives None
+    return apply(console, ROLE_TITLE, node.path) is not None
 
 
 def voters_reached(found: dict) -> bool:

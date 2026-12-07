@@ -1228,6 +1228,7 @@ class TestTheWitness:
         assert commands(keel) == ["mesh status"]
 
     def test_a_join_left_is_said(self, spec, keel, terminal):
+        spec(cloud("cloud_advanced", name="core"))
         keel["status"] = [status(in_mesh=False)]
         console = FakeConsole(inputs=[("cancel", "")])
 
@@ -1235,6 +1236,18 @@ class TestTheWitness:
                                          engine=""))
 
         assert boxes(console)[-1][1] == "Not finished yet"
+
+    def test_a_description_that_does_not_read_stops_before_the_join(
+        self, spec, keel
+    ):
+        spec.path.write_text("version: [1")
+        console = FakeConsole()
+
+        meshscreen.witness(console, node(spec, "witness", "cloud_advanced",
+                                         engine=""))
+
+        assert commands(keel) == []
+        assert boxes(console)[0][1] == meshscreen.ROLE_TITLE
 
     def test_etcd_left_for_later(self, spec, keel):
         keel["status"] = [status(others=[ME])]
@@ -1293,7 +1306,29 @@ class TestTheObserver:
         meshscreen.observer(console, node(spec, "observer",
                                           "cloud_advanced", engine=""))
 
-        assert "mesh join" not in commands(keel)
+        assert "refused" in boxes(console)[-1][2]
+        assert "mesh status" not in commands(keel)
+
+    def test_a_role_keel_refuses_is_not_saved_nor_applied(self, spec, keel):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["answers"]["spec validate"] = [(3, "", "role: no")]
+        console = FakeConsole()
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        assert "role" not in read(spec.path)["installation"]
+        assert commands(keel) == ["spec validate --no-secret-files"]
+
+    def test_a_join_left_is_said(self, spec, keel, terminal):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["status"] = [status(in_mesh=False)]
+        console = FakeConsole(inputs=[("cancel", "")])
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        assert boxes(console)[-1][1] == "Not finished yet"
 
 
 class TestTheStatusScreen:
