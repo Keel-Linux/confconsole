@@ -475,8 +475,9 @@ class TestTheRole:
 
         _, _, text, choices = console.calls[0]
         assert [tag for tag, _ in choices] == [
-            "Primary", "Replica", "Witness"]
+            "Primary", "Replica", "Witness", "Observer"]
         assert "Witness: the third node" in text
+        assert "Observer:" in text
         assert flows[0][0] == "witness"
 
     @pytest.mark.parametrize("name, mode", [

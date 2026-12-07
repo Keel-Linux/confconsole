@@ -1,3 +1,16 @@
+confconsole (2.2.3+keel29) trixie; urgency=medium
+
+  * Role of this node (cloud advanced, Keel Core): Witness and Observer.
+    Both write installation.role (witness or observer, keel docs/spec.md)
+    and keel spec apply before the join, so keel marks the node and
+    starts keel-observer.service (keel decision 0045, section 11). The
+    witness stays an etcd voter. The observer sets overlays.etcd disabled,
+    joins as no etcd member, and waits until it reaches the 3 voters as a
+    client (etcd.state client in keel mesh status --json). Needs keel
+    0.23.145.
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Mon, 07 Dec 2026 17:30:00 +0000
+
 confconsole (2.2.3+keel28) trixie; urgency=medium
 
   * New Instance menu entry, Admin access (handbook decision 0098): the

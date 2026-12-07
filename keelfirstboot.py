@@ -62,6 +62,7 @@ STANDALONE = keelcli.STANDALONE
 PRIMARY = keelcli.PRIMARY
 REPLICA = keelcli.REPLICA
 WITNESS = meshscreen.WITNESS
+OBSERVER = meshscreen.OBSERVER
 
 ROLE_TITLE = meshscreen.ROLE_TITLE
 ROLE_TEXT = {
@@ -79,15 +80,21 @@ ROLE_TEXT = {
         "Replica: the second node. It joins with the first line, and its"
         " data follows the primary.\n\n"
         "Witness: the third node, Keel Core on a third site. It joins with"
-        " the second line and gives etcd its third vote. It holds no data."
+        " the second line and gives etcd its third vote. It holds no data,"
+        " and it observes the check address of each pair.\n\n"
+        "Observer: Keel Core on another network, outside the sites of the"
+        " pair. It observes the check address of each pair and is no etcd"
+        " member: it reads and writes etcd as a client of the voters."
     ),
 }
-ROLE_OF = {"Primary": PRIMARY, "Replica": REPLICA, "Witness": WITNESS}
+ROLE_OF = {"Primary": PRIMARY, "Replica": REPLICA, "Witness": WITNESS,
+           "Observer": OBSERVER}
 LABEL_OF = {role: label for label, role in ROLE_OF.items()}
 ROLE_ITEMS = {
     PRIMARY: "the first node: makes the mesh, invites",
     REPLICA: "joins the primary; its data follows it",
     WITNESS: "Keel Core on a third site: a vote, no data",
+    OBSERVER: "Keel Core elsewhere: observes the pairs, no vote",
 }
 WHERE = "confconsole, Advanced Menu > Instance > "
 
@@ -298,7 +305,7 @@ def role_choices(mode: str, facts) -> list[tuple[str, str]]:
     roles = [PRIMARY, REPLICA]
     if mode == keelmode.CLOUD_ADVANCED and facts is not None and (
             facts.witness):
-        roles.append(WITNESS)
+        roles += [WITNESS, OBSERVER]
     return [(LABEL_OF[role], ROLE_ITEMS[role]) for role in roles]
 
 
