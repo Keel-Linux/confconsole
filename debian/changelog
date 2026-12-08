@@ -7,7 +7,7 @@ confconsole (2.2.3+keel29) trixie; urgency=medium
     witness stays an etcd voter. The observer sets overlays.etcd disabled,
     joins as no etcd member, and waits until it reaches the 3 voters as a
     client (etcd.state client in keel mesh status --json). Needs keel
-    0.23.145.
+    0.23.154.
 
  -- Marcos Mendez <mendez.foto@gmail.com>  Mon, 07 Dec 2026 17:30:00 +0000
 

@@ -880,7 +880,7 @@ def declare_role(console, node: Node) -> bool:
 
 
 def voters_reached(found: dict) -> bool:
-    """An observer reaches the voters as a client (keel 0.23.132)"""
+    """An observer reaches the voters as a client (keel 0.23.133, keel#379)"""
     etcd = etcd_of(found)
     return etcd.get("state") in ("formed", "client") and (
         etcd.get("healthy_voters") or 0) >= VOTERS
