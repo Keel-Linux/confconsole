@@ -50,6 +50,9 @@ OK = "ok"
 PRIMARY = keelcli.PRIMARY
 REPLICA = keelcli.REPLICA
 WITNESS = "witness"
+# an observer of the pairs that is no etcd member (keel docs/spec.md,
+# installation.role; decision 0045, section 11)
+OBSERVER = "observer"
 SYNCTHING = "syncthing"
 ENABLED = keelmode.ENABLED
 
@@ -121,6 +124,11 @@ WAIT_JOIN = (
 WAIT_ETCD = (
     "Waiting for etcd to have {voters} voters: the primary, the replica"
     " and the witness. etcd forms when the third node joins."
+)
+WAIT_VOTERS = (
+    "Waiting for this observer to reach the {voters} etcd voters as a"
+    " client, with its own certificate (keel mesh status). It is no etcd"
+    " member."
 )
 WAIT_HOLDER = (
     "Paired. Waiting for the primary to take the VIP: its screen does it"
@@ -245,7 +253,7 @@ def node_of(path: str, document: dict, facts, role: str) -> Node:
     """What pairs on this node: the engine keel replicates, else the
     files when the mode enables Syncthing; nothing on a witness"""
     mode = keelmode.mode_of(document)
-    if role == WITNESS:
+    if role in (WITNESS, OBSERVER):
         return Node(path, mode, role)
     declared = str(keelcli.server_of(document).get("engine") or "")
     chained = facts.engines if facts else frozenset()
@@ -843,7 +851,57 @@ def pair(console, inviter: str) -> bool:
     return wait(console, PAIR_TITLE, WAIT_HOLDER, holder_known)
 
 
+def with_role(document: dict, role: str) -> dict:
+    """installation.role, and for an observer etcd off: it runs none;
+    a copy"""
+    installation = {**keelmode.section(document, "installation"),
+                    "role": role}
+    found = {**document, "installation": installation}
+    if role == OBSERVER:
+        found["overlays"] = {**keelmode.section(document, "overlays"),
+                             "etcd": "disabled"}
+    return found
+
+
+def declare_role(console, node: Node) -> bool:
+    """The role in the spec, applied before the join: keel marks the node
+    an observer and starts keel-observer.service; the role, not the order
+    of the join, makes it a voter or a client. Whether it is applied"""
+    document = load(console, ROLE_TITLE, node.path)
+    if document is None:
+        return False
+    wanted = with_role(document, node.role)
+    if wanted == document:
+        return True
+    if not save(console, ROLE_TITLE, node.path, wanted):
+        return False
+    # apply (run) shows keel's refusal itself and then gives None
+    return apply(console, ROLE_TITLE, node.path) is not None
+
+
+def voters_reached(found: dict) -> bool:
+    """An observer reaches the voters as a client (keel 0.23.133, keel#379)"""
+    etcd = etcd_of(found)
+    return etcd.get("state") in ("formed", "client") and (
+        etcd.get("healthy_voters") or 0) >= VOTERS
+
+
+def observer(console, node: Node) -> None:
+    if not declare_role(console, node):
+        return
+    found = joined(console, node)
+    if found is None:
+        return
+    if not wait(console, WAIT_TITLE, WAIT_VOTERS.format(voters=VOTERS),
+                voters_reached):
+        later(console, node)
+        return
+    done(console, node)
+
+
 def witness(console, node: Node) -> None:
+    if not declare_role(console, node):
+        return
     found = joined(console, node)
     if found is None:
         return
@@ -854,7 +912,8 @@ def witness(console, node: Node) -> None:
     done(console, node)
 
 
-ROLES = {PRIMARY: primary, REPLICA: replica, WITNESS: witness}
+ROLES = {PRIMARY: primary, REPLICA: replica, WITNESS: witness,
+         OBSERVER: observer}
 
 
 def from_menu(console, role: str) -> None:

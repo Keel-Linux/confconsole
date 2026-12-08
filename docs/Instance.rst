@@ -265,9 +265,15 @@ Installation mode
 
 Role of this node
   Cloud simple: Primary or Replica. Cloud advanced: Primary, Replica,
-  and Witness where the manifest says ``witness: true`` (Keel Core). A
-  simple node has no role screen: a database appliance records
-  ``database.server.role: standalone``.
+  and Witness and Observer where the manifest says ``witness: true``
+  (Keel Core). A simple node has no role screen: a database appliance
+  records ``database.server.role: standalone``. Witness and Observer
+  write ``installation.role`` (``witness`` or ``observer``, keel
+  docs/spec.md) and apply it before the join: both observe the check
+  address of each pair (keel-observer.service). The witness is an etcd
+  voter; the observer is no etcd member (``overlays.etcd: disabled``)
+  and waits until it reaches the 3 voters as a client (``etcd.state``
+  ``client`` in ``keel mesh status --json``).
 
 Make the mesh
   ``keel mesh create``, on the primary when it has no mesh.
@@ -296,7 +302,7 @@ Paste accept line
   printed when it could not reach the inviter.
 
 Join a mesh
-  The replica and the witness paste the invite line; ``keel mesh join
+  The replica, the witness and the observer paste the invite line; ``keel mesh join
   -`` reads the token on standard input, never in the process list. Its
   output, the ``keel1a:`` fallback line among it, goes to the terminal as
   it comes.

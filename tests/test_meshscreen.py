@@ -1206,12 +1206,29 @@ class TestTheWitness:
         meshscreen.witness(console, node(spec, "witness", "cloud_advanced",
                                          engine=""))
 
-        assert commands(keel) == ["mesh status"]
+        assert commands(keel) == ["spec validate --no-secret-files",
+                                  "spec apply --system-only", "mesh status"]
         assert "appliance" in read(spec.path)
         assert "vip" not in read(spec.path)["appliance"]
+        # the witness also observes the pairs (keel 0045, section 11)
+        assert read(spec.path)["installation"]["role"] == "witness"
         assert titles(console)[-1] == "Status of this node"
 
+    def test_a_declared_role_is_not_saved_nor_applied_again(
+        self, spec, keel, terminal
+    ):
+        document = cloud("cloud_advanced", name="core")
+        document["installation"]["role"] = "witness"
+        spec(document)
+        keel["status"] = [status(others=[ME, OTHER], etcd=FORMED)]
+
+        meshscreen.witness(FakeConsole(), node(spec, "witness",
+                                               "cloud_advanced", engine=""))
+
+        assert commands(keel) == ["mesh status"]
+
     def test_a_join_left_is_said(self, spec, keel, terminal):
+        spec(cloud("cloud_advanced", name="core"))
         keel["status"] = [status(in_mesh=False)]
         console = FakeConsole(inputs=[("cancel", "")])
 
@@ -1220,6 +1237,18 @@ class TestTheWitness:
 
         assert boxes(console)[-1][1] == "Not finished yet"
 
+    def test_a_description_that_does_not_read_stops_before_the_join(
+        self, spec, keel
+    ):
+        spec.path.write_text("version: [1")
+        console = FakeConsole()
+
+        meshscreen.witness(console, node(spec, "witness", "cloud_advanced",
+                                         engine=""))
+
+        assert commands(keel) == []
+        assert boxes(console)[0][1] == meshscreen.ROLE_TITLE
+
     def test_etcd_left_for_later(self, spec, keel):
         keel["status"] = [status(others=[ME])]
         console = FakeConsole(pauses=["cancel"],
@@ -1227,6 +1256,77 @@ class TestTheWitness:
 
         meshscreen.witness(console, node(spec, "witness", "cloud_advanced",
                                          engine=""))
+
+        assert boxes(console)[-1][1] == "Not finished yet"
+
+
+CLIENT = {"state": "client", "voters": 3, "healthy_voters": 3}
+
+
+class TestTheObserver:
+    """An observer that is no etcd member (keel 0045, section 11): the
+    role and etcd off in the spec before the join, then the voters"""
+
+    def test_it_declares_the_role_joins_and_waits_for_the_voters(
+        self, spec, keel, terminal
+    ):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["status"] = [status(in_mesh=False),
+                          status(others=[ME]),
+                          status(others=[ME, OTHER], etcd=CLIENT)]
+        console = FakeConsole(inputs=[("ok", LINE)])
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        written = read(spec.path)
+        assert written["installation"]["role"] == "observer"
+        assert written["overlays"]["etcd"] == "disabled"
+        assert commands(keel)[:2] == ["spec validate --no-secret-files",
+                                      "spec apply --system-only"]
+        assert titles(console)[-1] == "Status of this node"
+
+    def test_voters_that_do_not_answer_keep_it_waiting(self, spec, keel):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["status"] = [status(others=[ME], etcd={
+            **CLIENT, "healthy_voters": 2})]
+        console = FakeConsole(pauses=["cancel"],
+                              menus=[("ok", meshscreen.LATER)])
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        assert boxes(console)[-1][1] == "Not finished yet"
+
+    def test_a_failed_apply_stops_before_the_join(self, spec, keel):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["answers"]["spec apply"] = [(1, "refused", "")]
+        console = FakeConsole()
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        assert "refused" in boxes(console)[-1][2]
+        assert "mesh status" not in commands(keel)
+
+    def test_a_role_keel_refuses_is_not_saved_nor_applied(self, spec, keel):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["answers"]["spec validate"] = [(3, "", "role: no")]
+        console = FakeConsole()
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
+
+        assert "role" not in read(spec.path)["installation"]
+        assert commands(keel) == ["spec validate --no-secret-files"]
+
+    def test_a_join_left_is_said(self, spec, keel, terminal):
+        spec(cloud("cloud_advanced", name="core"))
+        keel["status"] = [status(in_mesh=False)]
+        console = FakeConsole(inputs=[("cancel", "")])
+
+        meshscreen.observer(console, node(spec, "observer",
+                                          "cloud_advanced", engine=""))
 
         assert boxes(console)[-1][1] == "Not finished yet"
 
