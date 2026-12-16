@@ -257,11 +257,30 @@ Installation mode
   writes ``firewall.state: enforce`` (decision 0097, section 5), unless
   the description already says a state; ``firewall.allow`` stays. The
   move to Cloud advanced writes no state: keel's rule B decides on a
-  node in the field. Skipped when the
-  description declares ``installation.mode``. Under keel-init a node
+  node in the field. Under keel-init a node
   with a mode sees it, and a Cloud simple node may move to Cloud advanced
   (decision 0057; then ``keel mesh etcd form`` on the node that made the
   mesh). An appliance that allows one mode records it with no screen.
+
+  CrowdSec, Coraza and Anubis (handbook decision 0106): in every mode
+  where the column leaves one of them off (Simple), the screen asks
+  "Turn on CrowdSec?" and so on, one yes or no each, with what it does
+  and what it costs; Yes is the first answer. The cloud modes have them
+  on and ask nothing. With no terminal (a spec given, cloud-init, an
+  inithooks preseed) they are turned on and written, and the journal
+  says so. ESC is not an answer. The manifests keep ``disabled``, the
+  default keel gives an upgraded node that does not name an overlay, so
+  an upgrade changes no machine.
+
+  A description that declares ``installation.mode`` (a preseed) no
+  longer skips the step: the step writes ``appliance.name`` and every
+  overlay the description leaves out, asks the questions above for the
+  ones it does not declare (or turns them on with no terminal), keeps
+  what it declares, writes no firewall state, and applies. A description
+  that names the appliance and every overlay is left as it is. Before
+  confconsole 2.2.3+keel30 such a node got neither section; ``keel spec
+  complete`` (keel 0.23.174) writes them on such a node, at the state it
+  has now.
 
 Role of this node
   Cloud simple: Primary or Replica. Cloud advanced: Primary, Replica,

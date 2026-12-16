@@ -1,3 +1,21 @@
+confconsole (2.2.3+keel30) trixie; urgency=medium
+
+  * Installation mode (handbook decision 0106): in every mode where the
+    column leaves CrowdSec, Coraza or Anubis off (Simple), the screen asks
+    whether to turn each one on, with what it does and what it costs; Yes
+    is the first answer. The cloud modes have them on and ask nothing.
+    With no terminal (a spec given, cloud-init, an inithooks preseed) they
+    are turned on and written, and the journal says so. The manifests keep
+    disabled, the default keel gives an upgraded node, so an upgrade
+    changes no machine.
+  * A description that declares installation.mode (a preseed) no longer
+    skips the mode step: it gets appliance.name and every overlay it
+    leaves out, what it declares stays, no firewall state is written, and
+    it is applied. Such a node had neither section, so keel converged no
+    overlay, no Monit file and no firewall on it.
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 16:00:00 +0000
+
 confconsole (2.2.3+keel29) trixie; urgency=medium
 
   * Role of this node (cloud advanced, Keel Core): Witness and Observer.
