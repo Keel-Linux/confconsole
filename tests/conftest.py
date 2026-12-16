@@ -359,6 +359,15 @@ def keel(monkeypatch):
     return state
 
 
+@pytest.fixture(autouse=True)
+def mode_pending(tmp_path, monkeypatch):
+    """The mark of a mode step left to keel-init, under the test's dir"""
+    import keelmode
+    path = tmp_path / "confconsole" / "mode-pending"
+    monkeypatch.setattr(keelmode, "PENDING", str(path))
+    return path
+
+
 @pytest.fixture
 def spec(tmp_path, monkeypatch):
     """A description on disk that KEEL_SPEC points at."""
