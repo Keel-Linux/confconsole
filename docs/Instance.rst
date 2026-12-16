@@ -288,7 +288,7 @@ Installation mode
   install: nobody is asked, even at a terminal, and the offered overlays
   are turned on. Before confconsole 2.2.3+keel30 (2.2.3+keel31 for a
   preseed with ``hub.api_key``) such a node got neither section; ``keel spec
-  complete`` (keel 0.23.174) writes them on such a node, at the state it
+  complete`` (keel 0.23.175) writes them on such a node, at the state it
   has now.
 
 Role of this node
