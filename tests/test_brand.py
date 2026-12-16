@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHOWN = [
     "confconsole.py",
     "plugins.d/Mail_Relaying/mail_relay.py",
+    "mailscreen.py",
     "plugins.d/Lets_Encrypt/get_certificate.py",
     "plugins.d/Lets_Encrypt/dns_01.py",
     "plugins.d/System_Settings/Secupdates_adv_conf.py",

@@ -13,9 +13,3 @@ shellcheck:SC2034:share/letsencrypt/dehydrated-confconsole.hook-http-01.sh:6af81
 shellcheck:SC2034:share/letsencrypt/dehydrated-confconsole.hook-http-01.sh:6ddfa757829c shell lint, not a security risk: a variable read by a sourcing script or left unused
 shellcheck:SC2034:share/letsencrypt/dehydrated-confconsole.hook-http-01.sh:88ceecb61dc0 shell lint, not a security risk: a variable read by a sourcing script or left unused
 shellcheck:SC2046:turnkey-lexicon:f4064ffb96bc shell lint, not a security risk: unquoted command substitution over values the script itself produces
-shellcheck:SC2128:plugins.d/Mail_Relaying/mail_relay.sh:640fcd75dfb6 shell lint, not a security risk: array expanded without index, a correctness defect
-shellcheck:SC2128:plugins.d/Mail_Relaying/mail_relay.sh:f017058fed92 shell lint, not a security risk: array expanded without index, a correctness defect
-shellcheck:SC2128:plugins.d/Mail_Relaying/mail_relay.sh:fc8089bb6056 shell lint, not a security risk: array expanded without index, a correctness defect
-shellcheck:SC2145:plugins.d/Mail_Relaying/mail_relay.sh:1d07bfd47757 shell lint, not a security risk: "$@" mixed into a message string, affects only log text
-shellcheck:SC2145:plugins.d/Mail_Relaying/mail_relay.sh:9b128dae6d11 shell lint, not a security risk: "$@" mixed into a message string, affects only log text
-shellcheck:SC2145:plugins.d/Mail_Relaying/mail_relay.sh:bf7df2f4aff3 shell lint, not a security risk: "$@" mixed into a message string, affects only log text
