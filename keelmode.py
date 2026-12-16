@@ -449,6 +449,11 @@ def choose(console, path: str, document: dict) -> None:
         console.msgbox(TITLE, problem, autosize=True)
         return
     if mode_of(document):
+        if not complete(document, facts):
+            # keel-init after a deferred first boot of a preseed: the
+            # sections are still missing, so they are asked here (0106)
+            finish(console, path, document)
+            return
         held(console, path, document, facts)
         return
     choices = [(LABEL[mode], ITEM[mode]) for mode in MODES

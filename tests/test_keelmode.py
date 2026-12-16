@@ -70,6 +70,10 @@ WP_COLUMNS = {
 }
 
 
+# a description that names every overlay of the chain (decision 0106)
+NAMED = dict.fromkeys(CORE_COLUMNS, "disabled")
+
+
 def facts(name="core", modes=ALL_MODES, columns=None, witness=False):
     return keelmode.Facts(name, tuple(modes), witness,
                           columns or CORE_COLUMNS)
@@ -480,7 +484,7 @@ class TestKeelInitOnANodeWithAMode:
     def test_the_mode_is_shown_and_not_changed(self, spec, manifests, keel,
                                                mode):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": mode}})
+              "overlays": NAMED, "installation": {"mode": mode}})
         console = FakeConsole()
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -490,12 +494,30 @@ class TestKeelInitOnANodeWithAMode:
         assert f"installed in the {keelmode.LABEL[mode]} mode" in text
         assert keel["calls"] == []
 
+    def test_a_deferred_preseed_is_completed_by_keel_init(
+        self, spec, manifests, keel
+    ):
+        # the first boot had no terminal and left the step to keel-init:
+        # the sections are still missing, so keel-init asks and writes
+        # them, never only shows the mode (decision 0106)
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        console = FakeConsole(yesno=["ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        found = read(spec.path)
+        assert list(found["overlays"]) == list(WP_COLUMNS)
+        assert found["overlays"]["crowdsec"] == "enabled"
+        assert "firewall" not in found
+        assert commands(keel)[-1] == "spec apply --system-only"
+
     def test_cloud_simple_with_no_cloud_advanced_is_only_shown(
         self, spec, manifests, keel
     ):
         manifests("two", CORE_COLUMNS, modes=["simple", "cloud_simple"])
         spec({"version": 1, "appliance": {"name": "two"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole()
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -505,7 +527,7 @@ class TestKeelInitOnANodeWithAMode:
     @pytest.mark.parametrize("answer", [("ok", "Keep"), ("esc", "")])
     def test_keep_changes_nothing(self, spec, manifests, keel, answer):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole(menus=[answer])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -520,7 +542,7 @@ class TestKeelInitOnANodeWithAMode:
         spec({"version": 1,
               "appliance": {"name": "mariadb", "vip": "fd00::ffff:1"},
               "installation": {"mode": "cloud_simple"},
-              "overlays": {"vip": "enabled"}})
+              "overlays": {**NAMED, "mariadb": "enabled", "vip": "enabled"}})
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -536,7 +558,7 @@ class TestKeelInitOnANodeWithAMode:
         # a node in the field: rule B of keel decides, not this screen
         # (decision 0097, section 5; only new nodes get enforce)
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -549,7 +571,7 @@ class TestKeelInitOnANodeWithAMode:
         self, spec, manifests, keel
     ):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         keel["answers"]["spec validate"] = [(3, "", "bad")]
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 

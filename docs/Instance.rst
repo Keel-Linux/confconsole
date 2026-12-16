@@ -277,7 +277,10 @@ Installation mode
   overlay the description leaves out, asks the questions above for the
   ones it does not declare (or turns them on with no terminal), keeps
   what it declares, writes no firewall state, and applies. A description
-  that names the appliance and every overlay is left as it is. Before
+  that names the appliance and every overlay is left as it is. When the
+  first boot left the step to keel-init (no terminal could be drawn, or
+  ESC), keel-init asks the same questions and writes the same sections
+  before it shows the mode. Before
   confconsole 2.2.3+keel30 such a node got neither section; ``keel spec
   complete`` (keel 0.23.174) writes them on such a node, at the state it
   has now.
