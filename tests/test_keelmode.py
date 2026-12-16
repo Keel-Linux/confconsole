@@ -13,8 +13,8 @@ import yaml
 
 import keelcli
 import keelmode
-from conftest import (ALL_MODES, CORE_COLUMNS, DB_COLUMNS, FakeConsole,
-                      make_result)
+from conftest import (ALL_MODES, CORE_COLUMNS, DB_COLUMNS, WEB_COLUMNS,
+                      FakeConsole, make_result)
 
 
 @pytest.fixture
@@ -60,6 +60,18 @@ def commands(keel):
 
 def boxes(console):
     return [call for call in console.calls if call[0] == "msgbox"]
+
+
+E, D = "enabled", "disabled"
+WP_COLUMNS = {
+    **WEB_COLUMNS,
+    "coraza": {"simple": D, "cloud_simple": E, "cloud_advanced": E},
+    "anubis": {"simple": D, "cloud_simple": E, "cloud_advanced": E},
+}
+
+
+# a description that names every overlay of the chain (decision 0106)
+NAMED = dict.fromkeys(CORE_COLUMNS, "disabled")
 
 
 def facts(name="core", modes=ALL_MODES, columns=None, witness=False):
@@ -263,9 +275,18 @@ class TestTheFirewall:
 
 
 class TestUnattended:
-    def test_a_declared_mode_is_for_the_screen(self, spec):
+    def test_keel_init_shows_a_declared_mode(self, spec):
         assert keelmode.unattended(str(spec.path), {
-            "installation": {"mode": "simple"}}) is None
+            "installation": {"mode": "simple"}}, explicit=True) is None
+
+    def test_a_declared_mode_with_no_facts_is_said(self, spec, capsys,
+                                                   monkeypatch, tmp_path):
+        monkeypatch.setattr(keelmode, "ROOT", str(tmp_path))
+
+        assert keelmode.unattended(str(spec.path), {
+            "installation": {"mode": "simple"}}) == 0
+
+        assert "no appliance manifest" in capsys.readouterr().err
 
     def test_no_facts_is_said_and_not_asked(self, spec, capsys,
                                             monkeypatch, tmp_path):
@@ -289,13 +310,37 @@ class TestUnattended:
 
         assert read(spec.path)["installation"] == {"mode": "simple"}
         assert read(spec.path)["firewall"] == {"state": "enforce"}
+        # decision 0106: nobody to ask, so the offered overlay is on
+        assert read(spec.path)["overlays"]["crowdsec"] == "enabled"
         assert commands(keel) == ["spec validate --no-secret-files",
                                   "spec apply --system-only"]
-        assert "simple, the one mode redis allows: keel apply: exit 0" in (
+        assert ("simple, the one mode redis allows (crowdsec enabled,"
+                " nobody to ask): keel apply: exit 0") in (
             capsys.readouterr().err)
 
+    def test_one_mode_with_no_question_says_no_answer(
+        self, spec, manifests, keel, capsys
+    ):
+        manifests("plain", {"installer": {"simple": "enabled"}},
+                  modes=["simple"])
+        spec({"version": 1, "appliance": {"name": "plain"}})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) == 0
+
+        assert "simple, the one mode plain allows: keel apply" in (
+            capsys.readouterr().err)
+
+    def test_one_mode_with_an_offered_question_and_a_person_is_asked(
+        self, spec, manifests
+    ):
+        manifests("redis", CORE_COLUMNS, modes=["simple"])
+
+        assert keelmode.unattended(str(spec.path), {
+            "appliance": {"name": "redis"}}, can_ask=True) is None
+
     def test_one_mode_with_a_question_is_asked(self, spec, manifests):
-        manifests("odd", {"crowdsec": {"simple": "ask"}}, modes=["simple"])
+        # the manifest's own ask has no answer with nobody to ask
+        manifests("odd", {"garage": {"simple": "ask"}}, modes=["simple"])
 
         assert keelmode.unattended(str(spec.path), {
             "appliance": {"name": "odd"}}) is None
@@ -341,21 +386,53 @@ class TestTheScreen:
         assert "keel apply: exit 0" in said
 
     def test_an_ask_is_a_yes_or_no(self, spec, manifests, keel):
-        manifests("odd", {"crowdsec": {"simple": "ask"}}, modes=["simple"])
+        manifests("odd", {"garage": {"simple": "ask"}}, modes=["simple"])
         spec({"version": 1, "appliance": {"name": "odd"}})
         console = FakeConsole(menus=[("ok", "Simple")], yesno=["cancel"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
-        assert "Turn on the overlay crowdsec?" in console.calls[1][1]
-        assert read(spec.path)["overlays"] == {"crowdsec": "disabled"}
+        assert "Turn on the overlay garage?" in console.calls[1][1]
+        assert read(spec.path)["overlays"] == {"garage": "disabled"}
+
+    def test_the_offered_overlays_are_asked_in_chain_order(
+        self, spec, manifests, keel
+    ):
+        manifests("wp", WP_COLUMNS, modes=["simple", "cloud_simple"])
+        spec({"version": 1, "appliance": {"name": "wp"}})
+        console = FakeConsole(menus=[("ok", "Simple")],
+                              yesno=["ok", "cancel", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        asked = [call[1] for call in console.calls if call[0] == "yesno"]
+        assert [text.split("?")[0] for text in asked] == [
+            "Turn on CrowdSec", "Turn on Coraza", "Turn on Anubis"]
+        assert "Cost: " in asked[0]
+        assert "overlays.anubis in /etc/keel/instance.yaml" in asked[2]
+        overlays = read(spec.path)["overlays"]
+        assert (overlays["crowdsec"], overlays["coraza"],
+                overlays["anubis"]) == ("enabled", "disabled", "enabled")
+        assert overlays["syncthing"] == "disabled"
+
+    def test_a_cloud_mode_asks_nothing_they_are_on(self, spec, manifests,
+                                                   keel):
+        manifests("wp", WP_COLUMNS, modes=["simple", "cloud_simple"])
+        spec({"version": 1, "appliance": {"name": "wp"}})
+        console = FakeConsole(menus=[("ok", "Cloud simple")])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        assert "yesno" not in [call[0] for call in console.calls]
+        assert read(spec.path)["overlays"]["coraza"] == "enabled"
 
     def test_a_menu_that_did_not_answer_is_asked_again(self, spec,
                                                        manifests, keel):
         # BR1, 2026-11-06: ESC left the node with no mode, and the role
         # step then had nothing to follow
         spec({"version": 1, "appliance": {"name": "core"}})
-        console = FakeConsole(menus=[("esc", ""), ("ok", "Simple")])
+        console = FakeConsole(menus=[("esc", ""), ("ok", "Simple")],
+                              yesno=["ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -374,7 +451,8 @@ class TestTheScreen:
                                                  keel):
         spec({"version": 1, "appliance": {"name": "core"}})
         keel["answers"]["spec validate"] = [(3, "", "bad")]
-        console = FakeConsole(menus=[("ok", "Simple"), ("ok", "Simple")])
+        console = FakeConsole(menus=[("ok", "Simple"), ("ok", "Simple")],
+                              yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -390,7 +468,8 @@ class TestTheScreen:
         spec({"version": 1, "appliance": {"name": "core"}})
         keel["answers"]["spec apply"] = [
             keelcli.KeelNotInstalled(keelcli.NOT_INSTALLED)]
-        console = FakeConsole(menus=[("ok", "Simple"), ("ok", "Simple")])
+        console = FakeConsole(menus=[("ok", "Simple"), ("ok", "Simple")],
+                              yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -405,7 +484,7 @@ class TestKeelInitOnANodeWithAMode:
     def test_the_mode_is_shown_and_not_changed(self, spec, manifests, keel,
                                                mode):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": mode}})
+              "overlays": NAMED, "installation": {"mode": mode}})
         console = FakeConsole()
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -415,12 +494,73 @@ class TestKeelInitOnANodeWithAMode:
         assert f"installed in the {keelmode.LABEL[mode]} mode" in text
         assert keel["calls"] == []
 
+    def test_a_deferred_preseed_is_completed_by_keel_init(
+        self, spec, manifests, keel, mode_pending
+    ):
+        # the first boot had no terminal and left the step to keel-init
+        # (its mark): the sections are still missing, so keel-init asks
+        # and writes them, never only shows the mode (decision 0106)
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        keelmode.pending(True)
+        console = FakeConsole(yesno=["ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        found = read(spec.path)
+        assert list(found["overlays"]) == list(WP_COLUMNS)
+        assert found["overlays"]["crowdsec"] == "enabled"
+        assert "firewall" not in found
+        assert commands(keel)[-1] == "spec apply --system-only"
+        assert not mode_pending.exists()
+
+    def test_a_refused_completion_keeps_the_mark(
+        self, spec, manifests, keel, mode_pending
+    ):
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        keelmode.pending(True)
+        keel["answers"]["spec validate"] = [(3, "", "bad")]
+        console = FakeConsole(yesno=["ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        assert mode_pending.exists()
+
+    def test_a_node_in_use_is_not_changed_by_keel_init(
+        self, spec, manifests, keel
+    ):
+        # no mark: a node past its first boot whose spec lacks the
+        # sections is only shown, with the way to complete it
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        before = spec.path.read_text()
+        console = FakeConsole()
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        assert spec.path.read_text() == before
+        assert keel["calls"] == []
+        assert "keel spec complete --dry-run" in boxes(console)[0][2]
+
+    def test_a_mark_that_cannot_be_written_is_said(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        (tmp_path / "file").write_text("")
+        monkeypatch.setattr(keelmode, "PENDING",
+                            str(tmp_path / "file" / "mode-pending"))
+
+        keelmode.pending(True)
+        keelmode.pending(False)
+
+        assert "mode-pending" in capsys.readouterr().err
+
     def test_cloud_simple_with_no_cloud_advanced_is_only_shown(
         self, spec, manifests, keel
     ):
         manifests("two", CORE_COLUMNS, modes=["simple", "cloud_simple"])
         spec({"version": 1, "appliance": {"name": "two"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole()
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -430,7 +570,7 @@ class TestKeelInitOnANodeWithAMode:
     @pytest.mark.parametrize("answer", [("ok", "Keep"), ("esc", "")])
     def test_keep_changes_nothing(self, spec, manifests, keel, answer):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole(menus=[answer])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -445,7 +585,7 @@ class TestKeelInitOnANodeWithAMode:
         spec({"version": 1,
               "appliance": {"name": "mariadb", "vip": "fd00::ffff:1"},
               "installation": {"mode": "cloud_simple"},
-              "overlays": {"vip": "enabled"}})
+              "overlays": {**NAMED, "mariadb": "enabled", "vip": "enabled"}})
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -461,7 +601,7 @@ class TestKeelInitOnANodeWithAMode:
         # a node in the field: rule B of keel decides, not this screen
         # (decision 0097, section 5; only new nodes get enforce)
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -474,7 +614,7 @@ class TestKeelInitOnANodeWithAMode:
         self, spec, manifests, keel
     ):
         spec({"version": 1, "appliance": {"name": "core"},
-              "installation": {"mode": "cloud_simple"}})
+              "overlays": NAMED, "installation": {"mode": "cloud_simple"}})
         keel["answers"]["spec validate"] = [(3, "", "bad")]
         console = FakeConsole(menus=[("ok", "Cloud advanced")])
 
@@ -492,3 +632,115 @@ class TestSaying:
     def test_an_unknown_mode_is_none(self):
         assert keelmode.mode_of({"installation": {"mode": "other"}}) == ""
         assert keelmode.mode_of({"installation": "simple"}) == ""
+
+
+PRESEED = {"version": 1, "installation": {"mode": "simple"},
+           "overlays": {"coraza": "disabled"}}
+
+
+class TestADeclaredMode:
+    """Decision 0106: a preseed that declares the mode no longer skips
+    the step; the appliance and the overlays it leaves out are written,
+    what it declares stays, and no firewall state is written"""
+
+
+    def test_nobody_to_ask_turns_the_offered_ones_on(
+        self, spec, manifests, keel, capsys
+    ):
+        manifests("wp", WP_COLUMNS, modes=["simple", "cloud_simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) == 0
+
+        found = read(spec.path)
+        assert found["appliance"] == {"name": "wp"}
+        assert list(found["overlays"]) == list(WP_COLUMNS)
+        assert found["overlays"]["crowdsec"] == "enabled"
+        assert found["overlays"]["anubis"] == "enabled"
+        assert found["overlays"]["coraza"] == "disabled"
+        assert found["overlays"]["wireguard"] == "disabled"
+        assert "firewall" not in found
+        assert commands(keel)[-1] == "spec apply --system-only"
+        err = capsys.readouterr().err
+        assert "installation.mode is declared (simple): the appliance" in err
+        assert "(crowdsec enabled, anubis enabled, nobody to ask)" in err
+
+    def test_the_appliance_is_named_from_the_machine(
+        self, spec, manifests, keel, monkeypatch
+    ):
+        monkeypatch.setattr(keelmode, "appliance_name",
+                            lambda document, root="/": ("core", ""))
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        keelmode.unattended(str(spec.path), read(spec.path))
+
+        assert read(spec.path)["appliance"] == {"name": "core"}
+
+    def test_a_complete_description_is_left_as_it_is(
+        self, spec, manifests, keel, capsys
+    ):
+        overlays = keelmode.column(facts(), "simple", {})
+        spec({"version": 1, "appliance": {"name": "core"},
+              "installation": {"mode": "simple"}, "overlays": overlays})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) == 0
+
+        assert keel["calls"] == []
+        assert "and so are the appliance and every overlay" in (
+            capsys.readouterr().err)
+
+    def test_a_person_at_the_terminal_is_asked(self, spec, manifests):
+        spec({"version": 1, "appliance": {"name": "core"},
+              "installation": {"mode": "simple"}})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path),
+                                   can_ask=True) is None
+
+    def test_the_manifests_own_ask_waits_for_a_person(self, spec,
+                                                      manifests):
+        manifests("odd", {"garage": {"simple": "ask"}})
+        spec({"version": 1, "appliance": {"name": "odd"},
+              "installation": {"mode": "simple"}})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) is None
+
+    def test_what_keel_refuses_is_said(self, spec, manifests, keel,
+                                       capsys):
+        spec({"version": 1, "appliance": {"name": "core"},
+              "installation": {"mode": "simple"}})
+        keel["answers"]["spec validate"] = [(3, "", "overlays: no")]
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) == 0
+
+        assert "were NOT written" in capsys.readouterr().err
+
+    def test_finish_asks_then_writes(self, spec, manifests, keel):
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        console = FakeConsole(yesno=["cancel", "ok"])
+
+        keelmode.finish(console, str(spec.path), read(spec.path))
+
+        asked = [call[1] for call in console.calls if call[0] == "yesno"]
+        # coraza is declared: not asked
+        assert [text.split("?")[0] for text in asked] == [
+            "Turn on CrowdSec", "Turn on Anubis"]
+        found = read(spec.path)["overlays"]
+        assert (found["crowdsec"], found["coraza"], found["anubis"]) == (
+            "disabled", "disabled", "enabled")
+        assert "firewall" not in read(spec.path)
+        assert "installation.mode: simple" in boxes(console)[0][2]
+
+    def test_finish_with_no_facts_shows_why(self, spec, tmp_path,
+                                            monkeypatch):
+        monkeypatch.setattr(keelmode, "ROOT", str(tmp_path))
+        console = FakeConsole()
+
+        keelmode.finish(console, str(spec.path),
+                        {"installation": {"mode": "simple"}})
+
+        assert "no appliance manifest" in boxes(console)[0][2]
+
+    def test_a_declared_state_that_is_not_a_word_is_not_kept(self):
+        assert keelmode.declared_overlays({"overlays": {
+            "crowdsec": True, "coraza": "enabled"}}) == {"coraza": "enabled"}

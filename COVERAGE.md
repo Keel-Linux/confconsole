@@ -10,6 +10,15 @@ previous tip a2d9f70 (2025-10-02) was 50 commits behind and lacked the
 IPv6-aware rewrite of `ifutil.py` (upstream pull request #109), which is
 the file the static IPv6 work starts from.
 
+## Branch feat/installer-overlay-questions: 100 percent kept (2026-12-16)
+
+`keelmode.py` and `keelfirstboot.py` stay at 100 percent of lines and
+branches. New tests: the offered overlays asked in chain order and not
+in the cloud modes, the answers with nobody to ask, a declared mode
+completed with and without a terminal (`TestADeclaredMode`), and the
+context keelfirstboot hands to the unattended step (handbook decision
+0106). The shell gate is unchanged.
+
 ## Branch feat/administrator-access: 100 percent kept (2026-11-25)
 
 Two new modules join the measured set, both at 100 percent of lines and

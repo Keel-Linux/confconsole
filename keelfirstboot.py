@@ -166,19 +166,31 @@ def main(argv: list[str], environ=None) -> int:
         say(step, problem or f"the preseeded {PRESEED} was stored in"
             f" {DEFAULT_CLOUD_KEY}")
         return 0
+    explicit = bool(environ.get(EXPLICIT_RUN))
     if step in UNATTENDED:
-        status = UNATTENDED[step](path, document)
+        status = UNATTENDED[step](path, document, can_ask=os.isatty(0),
+                                  explicit=explicit)
         if status is not None:
             return status
+    declared = step == MODE and keelmode.mode_of(document) and not explicit
     if not draw_on_terminal():
         say(step, NO_TERMINAL[step])
+        if declared:
+            keelmode.pending(True)
         return 0 if step == CLOUD else DEFERRED
+    screen = STEPS[step]
+    if declared:
+        # a preseed declared the mode: its questions, then the sections
+        # it left out (decision 0106)
+        screen = keelmode.finish
     try:
-        STEPS[step](make_console(), path, document)
+        screen(make_console(), path, document)
     except SystemExit:
         # confconsole's console quits on ESC and a Yes to "really
         # quit?": the question is left to keel-init, never dropped
         say(step, "left with ESC: keel-init asks it again")
+        if declared:
+            keelmode.pending(True)
         return 0 if step == CLOUD else DEFERRED
     return 0
 
@@ -191,9 +203,6 @@ def skip_reason(step: str, document: dict, environ) -> str:
         return CLOUD_UNAVAILABLE
     if environ.get(EXPLICIT_RUN):
         return ""
-    if step == MODE:
-        mode = keelmode.mode_of(document)
-        return f"installation.mode is declared ({mode})" if mode else ""
     if step == ROLE:
         return role_declared(document)
     if "api_key" in (document.get("hub") or {}):
@@ -266,7 +275,8 @@ def make_console():
 # --- the role ------------------------------------------------------------
 
 
-def unattended_role(path: str, document: dict) -> int | None:
+def unattended_role(path: str, document: dict, can_ask: bool = False,
+                    explicit: bool = False) -> int | None:
     """The role when it has one answer: a simple node, or a machine of
     before decision 0041, records standalone with or without a terminal.
     A cloud node is asked (None). A node whose mode is not chosen yet

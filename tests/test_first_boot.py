@@ -201,13 +201,15 @@ class TestMain:
     ):
         ran = []
         monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
-            "mode": lambda path, document: ran.append(path) or 0})
+            "mode": lambda path, document, **context: ran.append(
+                (path, context)) or 0})
         monkeypatch.setattr(keelfirstboot, "draw_on_terminal", pytest.fail)
         spec({"version": 1})
 
         assert keelfirstboot.main(["mode"], {}) == 0
 
-        assert ran == [str(spec.path)]
+        assert ran == [(str(spec.path), {"can_ask": False,
+                                         "explicit": False})]
         assert steps == []
 
     @pytest.mark.parametrize("step, status", [("mode", 75), ("role", 75),
@@ -229,22 +231,93 @@ class TestMain:
         self, keel, spec, steps, monkeypatch
     ):
         monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
-            "mode": lambda path, document: None})
+            "mode": lambda path, document, **context: None})
         spec({"version": 1})
 
         keelfirstboot.main(["mode"], {})
 
         assert [one[0] for one in steps] == ["mode"]
 
-    def test_a_declared_mode_is_not_asked(self, keel, spec, steps, capsys):
-        # I2 of decision 0076: a preseeded mode skips the step
+    def test_a_declared_mode_goes_to_the_unattended_step(
+        self, keel, spec, steps, monkeypatch
+    ):
+        # decision 0106: a preseeded mode is completed, no longer skipped
+        ran = []
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: ran.append(
+                context) or 0})
         spec({"version": 1, "installation": {"mode": "cloud_simple"}})
 
         assert keelfirstboot.main(["mode"], {}) == 0
 
+        assert ran == [{"can_ask": False, "explicit": False}]
         assert steps == []
-        assert "installation.mode is declared (cloud_simple)" in (
-            capsys.readouterr().err)
+
+    def test_a_declared_mode_with_questions_finishes_on_the_terminal(
+        self, keel, spec, steps, monkeypatch
+    ):
+        finished = []
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelmode, "finish",
+                            lambda *args: finished.append(args))
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        assert keelfirstboot.main(["mode"], {}) == 0
+
+        assert steps == []
+        assert finished[0][0] == "console"
+
+    def test_a_person_at_a_terminal_can_answer(
+        self, keel, spec, steps, monkeypatch
+    ):
+        seen = []
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: seen.append(
+                context) or 0})
+        monkeypatch.setattr(keelfirstboot.os, "isatty", lambda fd: True)
+        spec({"version": 1})
+
+        keelfirstboot.main(["mode"], {"_TURNKEY_INIT": "1"})
+
+        assert seen == [{"can_ask": True, "explicit": True}]
+
+    def test_a_declared_mode_left_to_keel_init_is_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelfirstboot, "draw_on_terminal", lambda: False)
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        assert keelfirstboot.main(["mode"], {}) == keelfirstboot.DEFERRED
+
+        assert mode_pending.exists()
+
+    def test_a_declared_mode_left_with_esc_is_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        def quits(*args):
+            raise SystemExit(0)
+
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelmode, "finish", quits)
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        assert keelfirstboot.main(["mode"], {}) == keelfirstboot.DEFERRED
+
+        assert mode_pending.exists()
+
+    def test_a_mode_left_with_no_mode_declared_is_not_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        monkeypatch.setattr(keelfirstboot, "draw_on_terminal", lambda: False)
+        spec({"version": 1})
+
+        keelfirstboot.main(["mode"], {})
+
+        assert not mode_pending.exists()
 
     def test_keel_init_asks_even_a_declared_mode(self, keel, spec, steps):
         spec({"version": 1, "installation": {"mode": "cloud_simple"}})
