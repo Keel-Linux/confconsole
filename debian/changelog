@@ -1,3 +1,11 @@
+confconsole (2.2.3+keel32) trixie; urgency=medium
+
+  * Depends on keel (>= 0.23.175): keel-init names keel spec complete on
+    a node in use whose spec has no appliance, and that command comes
+    with keel 0.23.175 (handbook decision 0106).
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 19:10:00 +0000
+
 confconsole (2.2.3+keel31) trixie; urgency=medium
 
   * A preseed that declares installation.mode and hub.api_key (or
