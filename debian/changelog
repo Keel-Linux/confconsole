@@ -1,3 +1,13 @@
+confconsole (2.2.3+keel31) trixie; urgency=medium
+
+  * A preseed that declares installation.mode and hub.api_key (or
+    HUB_APIKEY=SKIP) skipped the mode step, as a whole unattended install
+    did before, so the spec got no appliance and no overlays (seen on a
+    real node, BR1, 2026-12-16). Such a preseed is now completed with no
+    question, even at a terminal (handbook decision 0106).
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 16:40:00 +0000
+
 confconsole (2.2.3+keel30) trixie; urgency=medium
 
   * Installation mode (handbook decision 0106): in every mode where the
