@@ -417,11 +417,13 @@ class TestTexts:
         (decision 0097); Admin access runs keel access invite, which
         0.23.105 is the first to have (decision 0098); the Witness and
         Observer roles write installation.role, which 0.23.154 is the
-        first to know (keel decision 0045, section 11)"""
+        first to know (keel decision 0045, section 11); the Mail Relay
+        screen writes the mail section and runs keel mail, which 0.23.176
+        is the first to have (decision 0092, amendment 2026-12-16)"""
         control = (Path(__file__).resolve().parent.parent / "debian"
                    / "control").read_text()
         depends = control.split("\nDepends:\n", 1)[1].split("\nRecommends:")[0]
-        assert " keel (>= 0.23.154),\n" in depends + "\n"
+        assert " keel (>= 0.23.176),\n" in depends + "\n"
         assert FIRST_WITH_OVERLAY == (0, 11)
 
     def test_apply_moves_the_overlay_and_never_the_uplink(self):
