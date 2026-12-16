@@ -182,7 +182,7 @@ class TestCli:
         cert = ssl.SSLCertVerificationError(1, "x")
         cert.verify_message = "hostname mismatch"
         found = mailcli.probe(RELAY, [], "c@d.org", smtp(login_error=cert))
-        assert "choose encrypt" in found.problem
+        assert "Another machine can be in the path" in found.problem
         broken = smtp(fail_after_login=smtplib.SMTPServerDisconnected("gone"))
         found = mailcli.probe(RELAY, ["a@b.org"], "c@d.org", broken)
         assert found.problem == "SMTPServerDisconnected: gone"
@@ -250,21 +250,70 @@ class TestCli:
                                                "user": "me@x.org",
                                                "port": 465}
 
-    def test_the_password_kept(self, tmp_path, monkeypatch):
+    def test_the_password_kept(self, tmp_path):
         root = str(tmp_path)
-        assert mailcli.kept_password({}, root) == ""
+        relay = {"host": "m.example", "user": "me@x.org"}
+        assert mailcli.kept_password(relay, "m.example", "me@x.org",
+                                     root) == ""
         postfix = tmp_path / "etc" / "postfix"
         postfix.mkdir(parents=True)
+        (postfix / "main.cf").write_text("relayhost = [m.example]:465\n")
         (postfix / "sasl_passwd").write_text(
-            "# c\n[m.example]:465 me@x.org:pa:ss\n")
-        assert mailcli.kept_password({}, root) == "pa:ss"
+            "# [m.example]:465 me@x.org:commented\n"
+            "[other.example]:587 me@x.org:other-relay\n"
+            "[m.example]:465 me@x.org:pa:ss\n"
+            "[m.example]:2525 b@x.org:other-port\n")
+        assert mailcli.kept_password(relay, "m.example", "me@x.org",
+                                     root) == "pa:ss"
+        assert mailcli.kept_password(relay, "m.example", "b@x.org",
+                                     root) == ""
+        assert mailcli.kept_password(relay, "new.example", "me@x.org",
+                                     root) == ""
         secret = tmp_path / "etc" / "keel" / "secrets"
         secret.mkdir(parents=True)
         (secret / "mail_relay_password").write_text("from-secret\n")
-        assert mailcli.kept_password({}, root) == "from-secret"
+        declared = {**relay, "password": {"file": mailcli.SECRET}}
+        assert mailcli.kept_password(declared, "m.example", "me@x.org",
+                                     root) == "from-secret"
         (secret / "other").write_text("declared\n")
-        relay = {"password": {"file": "/etc/keel/secrets/other"}}
-        assert mailcli.kept_password(relay, root) == "declared"
+        declared = {**relay, "password": {"file": "/etc/keel/secrets/other"}}
+        assert mailcli.kept_password(declared, "m.example", "me@x.org",
+                                     root) == "declared"
+        (secret / "other").write_text("")
+        assert mailcli.kept_password(declared, "m.example", "me@x.org",
+                                     root) == "pa:ss"
+        assert mailcli.kept_password({**relay, "password": "x"}, "m.example",
+                                     "me@x.org", root) == "from-secret"
+
+    def test_the_login_of_the_relayhost_line(self, tmp_path):
+        root = str(tmp_path)
+        postfix = tmp_path / "etc" / "postfix"
+        postfix.mkdir(parents=True)
+        (postfix / "main.cf").write_text(
+            "relayhost = [ipv6:2001:db8::25]:587\n")
+        (postfix / "keel_relay_passwd").write_text(
+            "[ipv6:2001:db8::25]:587 v6@x.org:pw\n")
+        assert mailcli.postfix_relay(root) == {
+            "host": "2001:db8::25", "user": "v6@x.org", "port": 587}
+        (postfix / "main.cf").write_text("relayhost = [n.example]:587\n")
+        assert mailcli.table_login(root) == ("", "")
+
+    def test_unsafe_values_are_refused(self):
+        assert not mailcli.is_address("-x@example.org")
+        assert not mailcli.is_address("ä@example.org")
+        assert mailcli.alerts_of({"security": {"alerts": "a@b.org\r\nX"}}) \
+            == ""
+        assert mailcli.form_problem("h", "²", "u", "").startswith("Port")
+        assert mailcli.form_problem("a" * 64 + ".org", "587", "u", "") \
+            .startswith("Host")
+        assert mailcli.form_problem("h", "587", "ü", "").startswith("Login")
+        assert mailcli.form_problem("h", "587", "a:b", "").startswith("Login")
+
+    def test_a_password_smtp_cannot_send_is_never_shown(self):
+        found = mailcli.probe(RELAY, [], "c@d.org", smtp(
+            login_error=UnicodeEncodeError("ascii", "pässword", 1, 2, "x")))
+        assert "cannot send" in found.problem
+        assert "ä" not in found.problem
 
 
 class TestRelay:
@@ -299,7 +348,7 @@ class TestRelay:
         calls = [" ".join(c) for c in keel["calls"]]
         assert calls[0].startswith("spec validate --no-secret-files")
         assert calls[1].startswith("spec apply --system-only")
-        assert calls[2] == "mail test --to admin@example.org"
+        assert calls[2] == "mail test --to=admin@example.org"
         assert calls[3] == "mail check --older-than 0"
         shown = texts(console)
         assert any("Each message leaves as me@example.net" in t
@@ -326,21 +375,55 @@ class TestRelay:
 
     def test_a_bad_form_is_asked_again_and_an_ip_is_encrypt(self, keel):
         console = relay_console(
-            menus=[("ok", "Relay")],
+            menus=[("ok", "Relay")], yesno=["ok", "cancel"],
             forms=[("ok", ["", "587", "u", ""]),
                    ("ok", ["192.0.2.5", "465", "me@example.net", ""])])
         mailscreen.run(console)
         assert texts(console)[0].startswith("Host:")
+        assert "cannot check its certificate" in texts(console, "yesno")[0]
         relay = self.probed[0][0]
         assert (relay.host, relay.port, relay.tls) == ("192.0.2.5", 465,
                                                        "encrypt")
+
+    def test_an_ip_relay_not_confirmed_saves_nothing(self, keel):
+        console = relay_console(
+            menus=[("ok", "Relay")], yesno=["cancel"],
+            forms=[("ok", ["192.0.2.5", "465", "me@example.net", ""])])
+        mailscreen.run(console)
+        assert self.probed == [] and keel["calls"] == []
+
+    def test_a_failed_commit_puts_the_password_back(self, keel,
+                                                    monkeypatch):
+        Path(mailcli.SECRET).parent.mkdir()
+        Path(mailcli.SECRET).write_text("old\n")
+        monkeypatch.setattr(keelcli, "commit_spec",
+                            lambda staged, path: "disk full")
+        monkeypatch.setattr(keelcli, "restore",
+                            lambda where, text: f"{where}: busy"
+                            if text is None else keelcli.replace_file(
+                                where, text))
+        console = FakeConsole()
+        assert not mailscreen.save(console, str(keel["spec"]), {}, "new")
+        assert Path(mailcli.SECRET).read_text() == "old\n"
+        assert "disk full" in texts(console)[0]
+
+    def test_a_failed_rollback_says_what_stays(self, keel, monkeypatch):
+        keel["answers"]["spec apply"] = [(16, "refused", "")]
+        monkeypatch.setattr(keelcli, "restore",
+                            lambda where, text: f"{where}: busy")
+        console = FakeConsole()
+        assert not mailscreen.save(console, str(keel["spec"]), {}, "new")
+        assert "could NOT be put back" in texts(console)[-1]
+        assert len([c for c in keel["calls"] if c[:2] == ["spec", "apply"]]) \
+            == 1
 
     def test_an_empty_password_keeps_the_one_postfix_has(self, keel,
                                                          monkeypatch):
         monkeypatch.setattr(mailcli, "postfix_relay", lambda: {
             "host": "mail.example.net", "port": 465,
             "user": "me@example.net"})
-        monkeypatch.setattr(mailcli, "kept_password", lambda relay: "old-pw")
+        monkeypatch.setattr(mailcli, "kept_password",
+                            lambda now, host, user: "old-pw")
         console = relay_console(passwords=[("ok", "")])
         mailscreen.run(console)
         assert self.probed[0][0].password == "old-pw"
@@ -430,9 +513,14 @@ class TestSave:
             keelcli.KeelNotInstalled(keelcli.NOT_INSTALLED),
             (16, "mail.relay: refused", "")]
         console = FakeConsole()
+        before = keel["spec"].read_text()
         assert not mailscreen.save(console, str(keel["spec"]), {}, "")
+        assert keel["spec"].read_text() == before
+        keel["answers"]["spec apply"] = [(16, "mail.relay: refused", "")]
         assert not mailscreen.save(console, str(keel["spec"]), {}, "")
         assert "exit 16" in texts(console)[-1]
+        assert "were put back as they were" in texts(console)[-1]
+        assert keel["spec"].read_text() == before
 
     def test_staging_secret_and_commit_problems(self, keel, monkeypatch):
         console = FakeConsole()

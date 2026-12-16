@@ -48,9 +48,12 @@ class Probe:
 
 
 def is_address(text: str) -> bool:
+    """One plain address: ASCII, no space or table character, and no
+    leading "-" that a command reads as an option"""
     local, at, domain = text.partition("@")
-    return bool(local and at and "." in domain and not UNSAFE & set(text)
-                and "@" not in domain)
+    return bool(local and at and "." in domain and text.isascii()
+                and text.isprintable() and not UNSAFE & set(text)
+                and "@" not in domain and not text.startswith("-"))
 
 
 def is_ip(text: str) -> bool:
@@ -65,13 +68,16 @@ def is_ip(text: str) -> bool:
 
 def form_problem(host: str, port: str, user: str, send_as: str) -> str:
     """What is wrong with the form, worded for the operator, or """""
-    if not host or UNSAFE & set(host) or ":" in host and not is_ip(host):
+    if not host or not host.isascii() or UNSAFE & set(host) \
+            or ":" in host and not is_ip(host) \
+            or any(len(label) > 63 for label in host.split(".")):
         return "Host: give the name or the IP address of the relay."
-    if not port.isdigit() or not 1 <= int(port) <= 65535:
+    if not (port.isascii() and port.isdigit()) or not 1 <= int(port) <= 65535:
         return "Port: give a number from 1 to 65535 (587, or 465)."
-    if not user or UNSAFE & set(user):
+    if not user or not user.isascii() or not user.isprintable() \
+            or UNSAFE & set(user) or ":" in user:
         return ("Login: give the login of the relay, with no space, quote,"
-                " $, #, comma or semicolon.")
+                " colon, $, #, comma or semicolon.")
     if send_as and not is_address(send_as):
         return "Send as: give one email address, or leave it empty."
     return ""
@@ -120,6 +126,11 @@ def probe(relay: Relay, senders: list[str], to: str,
         client = connect(relay, smtp, smtps)
     except (smtplib.SMTPException, OSError, ssl.SSLError) as error:
         return Probe(describe(error), {})
+    except ValueError:
+        # smtplib encodes the login as ASCII; its error shows a part of
+        # the password, so it is never shown
+        return Probe("the relay login or the password has a character"
+                     " that SMTP cannot send; nothing was sent", {})
     accepted = {}
     try:
         for sender in senders:
@@ -130,7 +141,7 @@ def probe(relay: Relay, senders: list[str], to: str,
                 f"{code} {text(reply)}"
             client.rset()
         client.quit()
-    except (smtplib.SMTPException, OSError) as error:
+    except (smtplib.SMTPException, OSError, ValueError) as error:
         return Probe(describe(error), accepted)
     return Probe("", accepted)
 
@@ -146,8 +157,9 @@ def describe(error: Exception) -> str:
             f" {text(error.smtp_error)}"
     if isinstance(error, ssl.SSLCertVerificationError):
         return (f"the certificate of the relay does not pass the check"
-                f" ({error.verify_message}); choose encrypt if the relay has"
-                " its own certificate")
+                f" ({error.verify_message}). Another machine can be in the"
+                " path and read the password. Choose encrypt only when you"
+                " know that the relay has a certificate of its own")
     return f"{type(error).__name__}: {error}"
 
 
@@ -180,7 +192,7 @@ def with_mail(document: dict, mail: dict) -> dict:
 def alerts_of(document: dict) -> str:
     """security.alerts when it is an address, else """""
     value = str((document.get("security") or {}).get("alerts") or "")
-    return value if "@" in value else ""
+    return value if is_address(value) else ""
 
 
 def with_alerts(document: dict, address: str) -> dict:
@@ -217,23 +229,50 @@ def current_relay(document: dict) -> dict:
     return relay if isinstance(relay, dict) else {}
 
 
-def kept_password(relay: dict, root: str = "/") -> str:
-    """The password Postfix or the description holds now, or "": an empty
-    password field keeps it (amendment, section 7)"""
-    secret = (relay.get("password") or {}).get("file") \
-        if isinstance(relay.get("password"), dict) else None
-    for path in ([secret] if secret else []) + [SECRET]:
-        found = read(os.path.join(root, path.lstrip("/")))
-        if found:
+def kept_password(now: dict, host: str, user: str, root: str = "/") -> str:
+    """The password of this relay login that the node holds now, or "":
+    an empty password field keeps it (amendment, section 7)
+
+    Only for the same host and the same login, so a password never goes
+    to a different relay or with a different login.
+    """
+    if str(now.get("host", "")) != host or now.get("user") != user:
+        return ""
+    if "password" in now:
+        declared = now["password"]
+        secret = declared.get("file") if isinstance(declared, dict) else None
+        found = read(os.path.join(root, (secret or SECRET).lstrip("/")))
+        if found.strip():
             return found.rstrip("\n")
+    login, password = table_login(root)
+    return password if login == user else ""
+
+
+def table_login(root: str = "/") -> tuple[str, str]:
+    """(login, password) of the line keyed by the relayhost of main.cf,
+    in the first table that has one; ("", "") when none has"""
+    value = relayhost(root)
+    if not value:
+        return "", ""
     for path in PASSWORD_TABLES:
-        found = read(os.path.join(root, path.lstrip("/")))
-        for line in (found or "").splitlines():
+        for line in read(os.path.join(root, path.lstrip("/"))).splitlines():
+            if line.lstrip().startswith("#"):
+                continue
             parts = line.split(None, 1)
-            if len(parts) == 2 and ":" in parts[1] \
-                    and not line.startswith("#"):
-                return parts[1].split(":", 1)[1]
-    return ""
+            if len(parts) == 2 and parts[0] == value and ":" in parts[1]:
+                login, _, password = parts[1].partition(":")
+                return login, password
+    return "", ""
+
+
+def relayhost(root: str = "/") -> str:
+    """The relayhost value of main.cf, or """""
+    value = ""
+    for line in read(os.path.join(root, "etc/postfix/main.cf")).splitlines():
+        key, eq, rest = line.partition("=")
+        if eq and key.strip() == "relayhost":
+            value = rest.strip()
+    return value
 
 
 def read(path: str) -> str:
@@ -248,24 +287,17 @@ def postfix_relay(root: str = "/") -> dict:
     """host, port and user of the relay Postfix has now, for a node whose
     description has no mail section yet (the old screen, or keel mail
     adopt): what the form shows first"""
-    value = ""
-    for line in read(os.path.join(root, "etc/postfix/main.cf")).splitlines():
-        key, eq, rest = line.partition("=")
-        if eq and key.strip() == "relayhost":
-            value = rest.strip()
+    value = relayhost(root)
     if value.startswith("["):
         host, _, port = value[1:].partition("]")
         port = port.lstrip(":")
     else:
         host, _, port = value.partition(":")
+    if host.lower().startswith("ipv6:"):
+        host = host[5:]
     if not host:
         return {}
-    found: dict = {"host": host, "user": ""}
+    found: dict = {"host": host, "user": table_login(root)[0]}
     if port.isdigit():
         found["port"] = int(port)
-    for path in reversed(PASSWORD_TABLES):
-        for line in read(os.path.join(root, path.lstrip("/"))).splitlines():
-            parts = line.split(None, 1)
-            if len(parts) == 2 and ":" in parts[1]:
-                found["user"] = parts[1].split(":", 1)[0]
     return found

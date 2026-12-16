@@ -20,6 +20,14 @@ confconsole (2.2.3+keel31) trixie; urgency=medium
     flush). Direct, Test and Queue are menu entries too. Needs keel
     0.23.176.
 
+  * Security review: a kept password is used only for the same host and
+    the same login, and it comes from the password line of the relayhost
+    of main.cf; an IP relay (no certificate check) must be confirmed; a
+    failed commit or apply puts the description and the password back and
+    applies the old description again; a login or password that SMTP
+    cannot send is refused with no part of it shown; an address that
+    starts with "-" is refused; keel mail test gets --to=ADDRESS.
+
  -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 17:00:00 +0000
 
 confconsole (2.2.3+keel29) trixie; urgency=medium

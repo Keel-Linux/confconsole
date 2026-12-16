@@ -40,6 +40,11 @@ TLS_CHOICES = [
     ("verify", "TLS, and the certificate must name the host"),
     ("encrypt", "TLS, the certificate is not checked"),
 ]
+IP_TEXT = (
+    "The relay is an IP address, so keel cannot check its certificate"
+    " (tls: encrypt). Another machine in the path can then read the"
+    " password. Use the name of the relay when it has one.\n\nUse"
+    " {host} with no certificate check?")
 ALERTS_TEXT = (
     "System mail (cron, Monit, keel alerts) goes to one person. Give the"
     " address of the administrator.")
@@ -118,13 +123,17 @@ def ask_relay(console, document: dict):
             break
         console.msgbox(TITLE, problem)
     host, port, user, send_as = values
-    kept = mailcli.kept_password(now) if now.get("user") == user else ""
+    kept = mailcli.kept_password(now, host, user)
     password = dbscreen.passwordbox(console, TITLE,
                                     KEEP_TEXT if kept else PASSWORD_TEXT)
     if password is None or not (password or kept):
         return None
-    tls = "encrypt"
-    if not mailcli.is_ip(host):
+    if mailcli.is_ip(host):
+        tls = "encrypt"
+        if console.yesno(IP_TEXT.format(host=host), autosize=True) \
+                != console.OK:
+            return None
+    else:
         code, tls = console.menu(TITLE, TLS_TEXT, TLS_CHOICES)
         if code != console.OK:
             return None
@@ -158,6 +167,8 @@ def save(console, path: str, document: dict, password: str) -> bool:
             console.msgbox(TITLE, keelcli.invalid_text(path, result),
                            autosize=True)
         return False
+    before = [(path, keelcli.read_back(path)),
+              (mailcli.SECRET, keelcli.read_back(mailcli.SECRET))]
     if password:
         problem = keelcli.write_secret(mailcli.SECRET, password)
         if problem:
@@ -167,13 +178,41 @@ def save(console, path: str, document: dict, password: str) -> bool:
     problem = keelcli.commit_spec(staged, path)
     if problem:
         keelcli.discard_spec(staged)
-        console.msgbox(TITLE, f"{path} was NOT changed.\n\n{problem}")
+        console.msgbox(TITLE, "\n\n".join(
+            [f"{path} was NOT changed.", problem] + put_back(before[1:])))
         return False
     result = call(console, keelcli.APPLY + ["--spec", path])
-    if result is None:
-        return False
-    console.msgbox(TITLE, keelcli.apply_text(result), autosize=True)
-    return result.code == keelcli.OK
+    if result is not None and result.code == keelcli.OK:
+        console.msgbox(TITLE, keelcli.apply_text(result), autosize=True)
+        return True
+    roll_back(console, path, before, result)
+    return False
+
+
+def put_back(before: list) -> list[str]:
+    """Restore each file of `before`, the last written first; the lines
+    for the operator, about what could NOT be put back"""
+    problems = [problem for where, text in reversed(before)
+                if (problem := keelcli.restore(where, text))]
+    return (["These could NOT be put back as they were; fix them by hand:"]
+            + problems) if problems else []
+
+
+def roll_back(console, path: str, before: list, refused) -> None:
+    """The apply failed: the description and the password go back, and the
+    old description is applied again, so Postfix has the relay that
+    worked before (the new one can be half written)"""
+    problems = put_back(before)
+    again = None
+    if before[0][1] is not None and not problems:
+        again = call(console, keelcli.APPLY + ["--spec", path])
+    lines = [keelcli.apply_text(refused)] if refused is not None else []
+    lines.append(f"{path} and the relay password were put back as they"
+                 " were.")
+    lines += problems
+    if again is not None:
+        lines.append(keelcli.apply_text(again))
+    console.msgbox(TITLE, "\n\n".join(lines), autosize=True)
 
 
 def direct(console) -> None:
@@ -200,7 +239,7 @@ def direct(console) -> None:
 def test(console, to: str = "") -> None:
     console.infobox("Sending a test message, and waiting for the result"
                     " (at most 60 s)...")
-    argv = ["mail", "test"] + (["--to", to] if to else [])
+    argv = ["mail", "test"] + ([f"--to={to}"] if to else [])
     result = call(console, argv)
     if result is None:
         return
