@@ -283,8 +283,11 @@ Installation mode
   then asks the same questions and writes the same sections. Without
   that mark (a node in use), keel-init changes nothing: it shows the
   mode and the commands ``keel spec complete --dry-run``, ``keel spec
-  complete`` and ``keel spec apply --system --dry-run``. Before
-  confconsole 2.2.3+keel30 such a node got neither section; ``keel spec
+  complete`` and ``keel spec apply --system --dry-run``. A preseed that also
+  declares ``hub.api_key`` (or ``HUB_APIKEY=SKIP``) is a whole unattended
+  install: nobody is asked, even at a terminal, and the offered overlays
+  are turned on. Before confconsole 2.2.3+keel30 (2.2.3+keel31 for a
+  preseed with ``hub.api_key``) such a node got neither section; ``keel spec
   complete`` (keel 0.23.174) writes them on such a node, at the state it
   has now.
 
