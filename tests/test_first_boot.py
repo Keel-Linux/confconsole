@@ -253,6 +253,43 @@ class TestMain:
         assert ran == [{"can_ask": False, "explicit": False}]
         assert steps == []
 
+    @pytest.mark.parametrize("hub, environ", [
+        ({"hub": {"api_key": "skip"}}, {}),
+        ({}, {"HUB_APIKEY": "SKIP"})])
+    def test_a_headless_preseed_with_a_mode_is_completed_not_skipped(
+        self, keel, spec, steps, monkeypatch, hub, environ
+    ):
+        # the maintainer's node, 2026-12-16 (BR1 CT 9663): its preseed
+        # declared the mode and hub.api_key, and the step was skipped,
+        # so keel converged no overlay and no firewall (decision 0106)
+        ran = []
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: ran.append(
+                context) or 0})
+        monkeypatch.setattr(keelfirstboot.os, "isatty", lambda fd: True)
+        spec({"version": 1, "installation": {"mode": "simple"}, **hub})
+
+        assert keelfirstboot.main(["mode"], environ) == 0
+
+        # a terminal, but a whole unattended install: nobody is asked
+        assert ran == [{"can_ask": False, "explicit": False}]
+        assert steps == []
+
+    def test_a_headless_question_that_waits_is_not_drawn(
+        self, keel, spec, steps, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelfirstboot, "draw_on_terminal", pytest.fail)
+        spec({"version": 1, "installation": {"mode": "simple"},
+              "hub": {"api_key": "skip"}})
+
+        assert keelfirstboot.main(["mode"], {}) == 0
+
+        assert steps == []
+        assert "hub.api_key is declared; not asked" in (
+            capsys.readouterr().err)
+
     def test_a_declared_mode_with_questions_finishes_on_the_terminal(
         self, keel, spec, steps, monkeypatch
     ):

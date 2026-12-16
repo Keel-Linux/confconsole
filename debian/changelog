@@ -1,4 +1,4 @@
-confconsole (2.2.3+keel31) trixie; urgency=medium
+confconsole (2.2.3+keel33) trixie; urgency=medium
 
   * Mail Relay is a new screen (keel handbook 0092, amendment of
     2026-12-16). It writes the mail section of /etc/keel/instance.yaml and
@@ -29,6 +29,24 @@ confconsole (2.2.3+keel31) trixie; urgency=medium
     starts with "-" is refused; keel mail test gets --to=ADDRESS.
 
  -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 17:00:00 +0000
+
+confconsole (2.2.3+keel32) trixie; urgency=medium
+
+  * Depends on keel (>= 0.23.175): keel-init names keel spec complete on
+    a node in use whose spec has no appliance, and that command comes
+    with keel 0.23.175 (handbook decision 0106).
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 19:10:00 +0000
+
+confconsole (2.2.3+keel31) trixie; urgency=medium
+
+  * A preseed that declares installation.mode and hub.api_key (or
+    HUB_APIKEY=SKIP) skipped the mode step, as a whole unattended install
+    did before, so the spec got no appliance and no overlays (seen on a
+    real node, BR1, 2026-12-16). Such a preseed is now completed with no
+    question, even at a terminal (handbook decision 0106).
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 16:40:00 +0000
 
 confconsole (2.2.3+keel30) trixie; urgency=medium
 

@@ -167,11 +167,16 @@ def main(argv: list[str], environ=None) -> int:
             f" {DEFAULT_CLOUD_KEY}")
         return 0
     explicit = bool(environ.get(EXPLICIT_RUN))
+    quiet = headless(document, environ)
     if step in UNATTENDED:
-        status = UNATTENDED[step](path, document, can_ask=os.isatty(0),
+        status = UNATTENDED[step](path, document,
+                                  can_ask=os.isatty(0) and not quiet,
                                   explicit=explicit)
         if status is not None:
             return status
+    if quiet:
+        say(step, f"{quiet}; not asked")
+        return 0
     declared = step == MODE and keelmode.mode_of(document) and not explicit
     if not draw_on_terminal():
         say(step, NO_TERMINAL[step])
@@ -205,6 +210,18 @@ def skip_reason(step: str, document: dict, environ) -> str:
         return ""
     if step == ROLE:
         return role_declared(document)
+    if step == MODE and keelmode.mode_of(document):
+        # a preseed that declares the mode is completed with no question
+        # when it is headless (decision 0106): never skipped
+        return ""
+    return headless(document, environ)
+
+
+def headless(document: dict, environ) -> str:
+    """Why a preseed asks nothing, or "": it declares the Keel Cloud key,
+    or says SKIP for it, as a whole unattended install does"""
+    if environ.get(EXPLICIT_RUN):
+        return ""
     if "api_key" in (document.get("hub") or {}):
         return "hub.api_key is declared"
     if environ.get(PRESEED, "").upper() == "SKIP":
