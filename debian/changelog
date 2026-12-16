@@ -1,3 +1,27 @@
+confconsole (2.2.3+keel31) trixie; urgency=medium
+
+  * Mail Relay is a new screen (keel handbook 0092, amendment of
+    2026-12-16). It writes the mail section of /etc/keel/instance.yaml and
+    the password file /etc/keel/secrets/mail_relay_password (0600), and
+    runs keel spec apply: keel writes Postfix. mail_relay.sh is removed:
+    it wrote smtp_tls_security_level = may with a password, knew no port
+    465, wrote the password to the xtrace and left sasl_passwd.db.
+  * Port 465 starts TLS at once; each other port must offer STARTTLS, or
+    the screen sends no password. verify or encrypt, never may.
+  * Before it saves, the screen logs in and asks the relay, with MAIL
+    FROM and RCPT TO and no message, if it accepts the address of the
+    application (wordpress@DOMAIN). If not, send_as is written: the
+    login, or the "Send as" address. An empty password keeps the
+    password the node has.
+  * If security.alerts has no address, the screen asks for the address
+    of the administrator, so system mail goes to a person.
+  * After the save it runs keel mail test and shows the status= line of
+    Postfix, and offers to send the queue (keel mail check, keel mail
+    flush). Direct, Test and Queue are menu entries too. Needs keel
+    0.23.176.
+
+ -- Marcos Mendez <mendez.foto@gmail.com>  Wed, 16 Dec 2026 17:00:00 +0000
+
 confconsole (2.2.3+keel29) trixie; urgency=medium
 
   * Role of this node (cloud advanced, Keel Core): Witness and Observer.
