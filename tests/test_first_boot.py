@@ -282,6 +282,43 @@ class TestMain:
 
         assert seen == [{"can_ask": True, "explicit": True}]
 
+    def test_a_declared_mode_left_to_keel_init_is_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelfirstboot, "draw_on_terminal", lambda: False)
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        assert keelfirstboot.main(["mode"], {}) == keelfirstboot.DEFERRED
+
+        assert mode_pending.exists()
+
+    def test_a_declared_mode_left_with_esc_is_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        def quits(*args):
+            raise SystemExit(0)
+
+        monkeypatch.setattr(keelfirstboot, "UNATTENDED", {
+            "mode": lambda path, document, **context: None})
+        monkeypatch.setattr(keelmode, "finish", quits)
+        spec({"version": 1, "installation": {"mode": "simple"}})
+
+        assert keelfirstboot.main(["mode"], {}) == keelfirstboot.DEFERRED
+
+        assert mode_pending.exists()
+
+    def test_a_mode_left_with_no_mode_declared_is_not_marked(
+        self, keel, spec, steps, monkeypatch, mode_pending
+    ):
+        monkeypatch.setattr(keelfirstboot, "draw_on_terminal", lambda: False)
+        spec({"version": 1})
+
+        keelfirstboot.main(["mode"], {})
+
+        assert not mode_pending.exists()
+
     def test_keel_init_asks_even_a_declared_mode(self, keel, spec, steps):
         spec({"version": 1, "installation": {"mode": "cloud_simple"}})
 

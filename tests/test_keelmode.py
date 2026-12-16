@@ -495,13 +495,14 @@ class TestKeelInitOnANodeWithAMode:
         assert keel["calls"] == []
 
     def test_a_deferred_preseed_is_completed_by_keel_init(
-        self, spec, manifests, keel
+        self, spec, manifests, keel, mode_pending
     ):
-        # the first boot had no terminal and left the step to keel-init:
-        # the sections are still missing, so keel-init asks and writes
-        # them, never only shows the mode (decision 0106)
+        # the first boot had no terminal and left the step to keel-init
+        # (its mark): the sections are still missing, so keel-init asks
+        # and writes them, never only shows the mode (decision 0106)
         manifests("wp", WP_COLUMNS, modes=["simple"])
         spec({**PRESEED, "appliance": {"name": "wp"}})
+        keelmode.pending(True)
         console = FakeConsole(yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
@@ -511,6 +512,48 @@ class TestKeelInitOnANodeWithAMode:
         assert found["overlays"]["crowdsec"] == "enabled"
         assert "firewall" not in found
         assert commands(keel)[-1] == "spec apply --system-only"
+        assert not mode_pending.exists()
+
+    def test_a_refused_completion_keeps_the_mark(
+        self, spec, manifests, keel, mode_pending
+    ):
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        keelmode.pending(True)
+        keel["answers"]["spec validate"] = [(3, "", "bad")]
+        console = FakeConsole(yesno=["ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        assert mode_pending.exists()
+
+    def test_a_node_in_use_is_not_changed_by_keel_init(
+        self, spec, manifests, keel
+    ):
+        # no mark: a node past its first boot whose spec lacks the
+        # sections is only shown, with the way to complete it
+        manifests("wp", WP_COLUMNS, modes=["simple"])
+        spec({**PRESEED, "appliance": {"name": "wp"}})
+        before = spec.path.read_text()
+        console = FakeConsole()
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        assert spec.path.read_text() == before
+        assert keel["calls"] == []
+        assert "keel spec complete --dry-run" in boxes(console)[0][2]
+
+    def test_a_mark_that_cannot_be_written_is_said(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        (tmp_path / "file").write_text("")
+        monkeypatch.setattr(keelmode, "PENDING",
+                            str(tmp_path / "file" / "mode-pending"))
+
+        keelmode.pending(True)
+        keelmode.pending(False)
+
+        assert "mode-pending" in capsys.readouterr().err
 
     def test_cloud_simple_with_no_cloud_advanced_is_only_shown(
         self, spec, manifests, keel

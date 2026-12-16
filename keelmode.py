@@ -131,6 +131,17 @@ HELD = (
     "This node was installed in the {label} mode. The mode is chosen once"
     " (decision 0028), so this screen does not change it."
 )
+NOT_NAMED = (
+    "\n\nIts description does not name the appliance or every overlay."
+    " This screen does not change a node in use. To write them at the state"
+    " this node has now, run: keel spec complete --dry-run, then keel spec"
+    " complete, then keel spec apply --system --dry-run (decision 0106)."
+)
+# Written by the first boot when it leaves the mode step of a declared
+# mode (a preseed) to keel-init: only then does keel-init write the
+# sections. A node in use has no such mark, and keel-init does not
+# change it (decision 0106).
+PENDING = "/var/lib/confconsole/mode-pending"
 MOVE_TEXT = (
     "This node was installed in the Cloud simple mode.\n\n"
     "Its pair can move to Cloud advanced (decision 0057): etcd of three,"
@@ -449,7 +460,7 @@ def choose(console, path: str, document: dict) -> None:
         console.msgbox(TITLE, problem, autosize=True)
         return
     if mode_of(document):
-        if not complete(document, facts):
+        if not complete(document, facts) and os.path.exists(PENDING):
             # keel-init after a deferred first boot of a preseed: the
             # sections are still missing, so they are asked here (0106)
             finish(console, path, document)
@@ -509,15 +520,35 @@ def finish(console, path: str, document: dict) -> None:
                   mode)
     problem, result = record(path, document, facts, mode, answers,
                              kept=True)
+    if not problem:
+        pending(False)
     console.msgbox(TITLE, applied_text(path, mode, problem, result),
                    autosize=True)
+
+
+def pending(on: bool) -> None:
+    """Set or clear the mark of a mode step left to keel-init"""
+    try:
+        if on:
+            os.makedirs(os.path.dirname(PENDING), exist_ok=True)
+            with open(PENDING, "w") as fob:
+                fob.write("keel-init writes the appliance and the overlays\n")
+        else:
+            os.remove(PENDING)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        say(f"{PENDING}: {error.strerror or error}")
 
 
 def held(console, path: str, document: dict, facts: Facts) -> None:
     """keel-init on a node with a mode: shown, and the one move offered"""
     mode = mode_of(document)
     if mode != CLOUD_SIMPLE or CLOUD_ADVANCED not in facts.modes:
-        console.msgbox(TITLE, HELD.format(label=LABEL[mode]), autosize=True)
+        text = HELD.format(label=LABEL[mode])
+        if not complete(document, facts):
+            text += NOT_NAMED
+        console.msgbox(TITLE, text, autosize=True)
         return
     code, choice = console.menu(TITLE, MOVE_TEXT, MOVE_CHOICES,
                                 default_item=KEEP)

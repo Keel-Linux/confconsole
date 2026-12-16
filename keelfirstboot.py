@@ -172,11 +172,14 @@ def main(argv: list[str], environ=None) -> int:
                                   explicit=explicit)
         if status is not None:
             return status
+    declared = step == MODE and keelmode.mode_of(document) and not explicit
     if not draw_on_terminal():
         say(step, NO_TERMINAL[step])
+        if declared:
+            keelmode.pending(True)
         return 0 if step == CLOUD else DEFERRED
     screen = STEPS[step]
-    if step == MODE and keelmode.mode_of(document) and not explicit:
+    if declared:
         # a preseed declared the mode: its questions, then the sections
         # it left out (decision 0106)
         screen = keelmode.finish
@@ -186,6 +189,8 @@ def main(argv: list[str], environ=None) -> int:
         # confconsole's console quits on ESC and a Yes to "really
         # quit?": the question is left to keel-init, never dropped
         say(step, "left with ESC: keel-init asks it again")
+        if declared:
+            keelmode.pending(True)
         return 0 if step == CLOUD else DEFERRED
     return 0
 
