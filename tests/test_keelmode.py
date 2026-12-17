@@ -503,7 +503,7 @@ class TestKeelInitOnANodeWithAMode:
         manifests("wp", WP_COLUMNS, modes=["simple"])
         spec({**PRESEED, "appliance": {"name": "wp"}})
         keelmode.pending(True)
-        console = FakeConsole(menus=[("ok", "Simple")], yesno=["ok", "ok"])
+        console = FakeConsole(yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -521,7 +521,7 @@ class TestKeelInitOnANodeWithAMode:
         spec({**PRESEED, "appliance": {"name": "wp"}})
         keelmode.pending(True)
         keel["answers"]["spec validate"] = [(3, "", "bad")]
-        console = FakeConsole(menus=[("ok", "Simple")], yesno=["ok", "ok"])
+        console = FakeConsole(yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -794,3 +794,16 @@ class TestARefusedOverlay:
 
         asked = [call[1] for call in console.calls if call[0] == "yesno"]
         assert len(asked) == 3
+
+    def test_a_preseed_that_turns_it_on_keeps_its_line(self, spec, manifests,
+                                                       keel):
+        # the installer does not change what a person wrote: keel refuses
+        # the spec at the first boot and names the line to change
+        manifests("oc", OC_COLUMNS, modes=["simple"],
+                  refused={"anubis": "oc"})
+        spec({**PRESEED, "appliance": {"name": "oc"},
+              "overlays": {"anubis": "enabled"}})
+
+        keelmode.unattended(str(spec.path), read(spec.path))
+
+        assert read(spec.path)["overlays"]["anubis"] == "enabled"

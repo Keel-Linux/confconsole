@@ -6,6 +6,10 @@ confconsole (2.2.3+keel34) trixie; urgency=medium
     with nobody to ask. Keel OpenCloud refuses Anubis: behind Anubis it
     loops on its redirect. With a keel older than 0.23.178, which names
     no refused overlay, the step asks as before.
+    A preseed that declares a refused overlay enabled keeps that line:
+    the installer does not change what a person wrote. keel then refuses
+    the spec at the first boot, with the alert, and names the line to
+    change.
 
  -- KeelLinux maintainers <admin@keellinux.org>  Thu, 17 Dec 2026 04:00:00 +0000
 
