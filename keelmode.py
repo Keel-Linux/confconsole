@@ -177,7 +177,9 @@ class Facts:
     """What the appliance's chain says about the modes
 
     `columns` maps each overlay of the chain, in chain order, to its
-    state in each mode; `engines` are the data engines of the chain.
+    state in each mode; `engines` are the data engines of the chain;
+    `refused` the overlays the appliance refuses (manifest `refuses:`,
+    keel 0.23.178, keel-opencloud#12), which are never asked.
     """
 
     name: str
@@ -185,6 +187,7 @@ class Facts:
     witness: bool = False
     columns: dict | None = None
     engines: frozenset = frozenset()
+    refused: frozenset = frozenset()
 
 
 def say(text: str) -> None:
@@ -267,7 +270,9 @@ def facts_of(document: dict, root: str = ROOT) -> tuple[Facts | None, str]:
     return Facts(name, tuple(found.modes), bool(found.witness),
                  {one: dict(states) for one, states in
                   found.defaults.items()},
-                 keelmenu.engines_of(found.resolved)), ""
+                 keelmenu.engines_of(found.resolved),
+                 # a keel older than 0.23.178 names no refused overlay
+                 frozenset(getattr(found, "refused", None) or ())), ""
 
 
 def column(facts: Facts, mode: str, document: dict,
@@ -284,15 +289,18 @@ def column(facts: Facts, mode: str, document: dict,
     for name, states in (facts.columns or {}).items():
         state = states.get(mode, DISABLED)
         overlays[name] = answers.get(name, state) if is_question(
-            name, state) else state
+            name, state, facts.refused) else state
     if section(document, "appliance").get("vip") and VIP in overlays:
         overlays[VIP] = ENABLED
     return overlays
 
 
-def is_question(name: str, state: str) -> bool:
+def is_question(name: str, state: str, refused=frozenset()) -> bool:
     """Whether the operator gives this state: the manifest's `ask`, or
-    an offered overlay the column leaves off (decision 0106)"""
+    an offered overlay the column leaves off (decision 0106), but never
+    one the appliance refuses (keel-opencloud#12)"""
+    if name in refused:
+        return False
     return state == ASK or (name in OFFERED and state == DISABLED)
 
 
@@ -300,7 +308,7 @@ def asked(facts: Facts, mode: str, declared=()) -> list[str]:
     """The overlays whose state the operator gives in `mode`, but those
     the description `declared` already"""
     return [name for name, states in (facts.columns or {}).items()
-            if is_question(name, states.get(mode, DISABLED))
+            if is_question(name, states.get(mode, DISABLED), facts.refused)
             and name not in declared]
 
 
