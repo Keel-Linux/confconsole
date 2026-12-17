@@ -503,7 +503,7 @@ class TestKeelInitOnANodeWithAMode:
         manifests("wp", WP_COLUMNS, modes=["simple"])
         spec({**PRESEED, "appliance": {"name": "wp"}})
         keelmode.pending(True)
-        console = FakeConsole(yesno=["ok", "ok"])
+        console = FakeConsole(menus=[("ok", "Simple")], yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -521,7 +521,7 @@ class TestKeelInitOnANodeWithAMode:
         spec({**PRESEED, "appliance": {"name": "wp"}})
         keelmode.pending(True)
         keel["answers"]["spec validate"] = [(3, "", "bad")]
-        console = FakeConsole(yesno=["ok", "ok"])
+        console = FakeConsole(menus=[("ok", "Simple")], yesno=["ok", "ok"])
 
         keelmode.choose(console, str(spec.path), read(spec.path))
 
@@ -744,3 +744,53 @@ class TestADeclaredMode:
     def test_a_declared_state_that_is_not_a_word_is_not_kept(self):
         assert keelmode.declared_overlays({"overlays": {
             "crowdsec": True, "coraza": "enabled"}}) == {"coraza": "enabled"}
+
+
+# keel-opencloud#12: OpenCloud refuses Anubis (manifest `refuses:`, keel
+# 0.23.178); keel gives its column disabled in every mode
+OC_COLUMNS = {**WP_COLUMNS,
+              "anubis": {"simple": D, "cloud_simple": D, "cloud_advanced": D}}
+
+
+class TestARefusedOverlay:
+    """An overlay the appliance refuses is never asked and stays off"""
+
+    def test_a_person_is_not_asked_about_it(self, spec, manifests, keel):
+        manifests("oc", OC_COLUMNS, modes=["simple"],
+                  refused={"anubis": "oc"})
+        spec({"version": 1, "appliance": {"name": "oc"}})
+        console = FakeConsole(menus=[("ok", "Simple")], yesno=["ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        asked = [call[1] for call in console.calls if call[0] == "yesno"]
+        assert [text.split("?")[0] for text in asked] == [
+            "Turn on CrowdSec", "Turn on Coraza"]
+        overlays = read(spec.path)["overlays"]
+        assert (overlays["crowdsec"], overlays["coraza"],
+                overlays["anubis"]) == ("enabled", "enabled", "disabled")
+
+    def test_nobody_to_ask_leaves_it_off(self, spec, manifests, keel,
+                                         capsys):
+        manifests("oc", OC_COLUMNS, modes=["simple"],
+                  refused={"anubis": "oc"})
+        spec({**PRESEED, "appliance": {"name": "oc"}})
+
+        assert keelmode.unattended(str(spec.path), read(spec.path)) == 0
+
+        found = read(spec.path)["overlays"]
+        assert found["anubis"] == "disabled"
+        assert found["crowdsec"] == "enabled"
+        assert "anubis enabled" not in capsys.readouterr().err
+
+    def test_a_keel_without_refused_asks_as_before(self, spec, manifests,
+                                                   keel):
+        manifests("oc", OC_COLUMNS, modes=["simple"])
+        spec({"version": 1, "appliance": {"name": "oc"}})
+        console = FakeConsole(menus=[("ok", "Simple")],
+                              yesno=["ok", "ok", "ok"])
+
+        keelmode.choose(console, str(spec.path), read(spec.path))
+
+        asked = [call[1] for call in console.calls if call[0] == "yesno"]
+        assert len(asked) == 3

@@ -514,13 +514,17 @@ def manifests(monkeypatch):
     monkeypatch.setitem(sys.modules, "keel.manifest", manifest)
     monkeypatch.setitem(sys.modules, "keel.manifest.facts", facts)
 
-    def add(name, columns, modes=ALL_MODES, witness=False, engines=None):
+    def add(name, columns, modes=ALL_MODES, witness=False, engines=None,
+            refused=None):
         engines = engines or {}
         table[name] = types.SimpleNamespace(
             problems=(), modes=tuple(modes), witness=witness,
             defaults={one: dict(states) for one, states in columns.items()},
             resolved=resolved(overlay(one, engines.get(one))
                               for one in columns))
+        # a keel older than 0.23.178 gives no `refused`
+        if refused is not None:
+            table[name].refused = dict(refused)
 
     add("core", CORE_COLUMNS, witness=True)
     add("web", WEB_COLUMNS)

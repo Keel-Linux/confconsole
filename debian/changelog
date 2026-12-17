@@ -1,3 +1,14 @@
+confconsole (2.2.3+keel34) trixie; urgency=medium
+
+  * The installation mode step (decision 0106) does not ask about an
+    overlay that the appliance refuses (manifest `refuses:`, keel
+    0.23.178, keel-opencloud#12), and it writes the overlay disabled, also
+    with nobody to ask. Keel OpenCloud refuses Anubis: behind Anubis it
+    loops on its redirect. With a keel older than 0.23.178, which names
+    no refused overlay, the step asks as before.
+
+ -- KeelLinux maintainers <admin@keellinux.org>  Thu, 17 Dec 2026 04:00:00 +0000
+
 confconsole (2.2.3+keel33) trixie; urgency=medium
 
   * Mail Relay is a new screen (keel handbook 0092, amendment of
